@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { margin: 0 auto; max-width: 790px; padding: 10px 14px; font-family: Georgia, "Times New Roman", serif; color: #1A1A1A; background: #fff; }
+  .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 21px; margin: 0; }
+  .sub { color: #595959; font-size: 14px; margin-top: 2px; }
+  .ctl { font: 13px Arial, sans-serif; color: #595959; }
+  .ctl select { font: inherit; padding: 2px 6px; margin-left: 4px; }
+  #chart svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+  #msg { color: #6b7684; font: 14px Arial, sans-serif; padding: 16px 0; }
+  .src { color: #9aa1a9; font: 11px Arial, sans-serif; text-align: right; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1><?= title ?></h1><div class="sub" id="sub"></div></div>
+  <div class="ctl" id="ctl"></div>
+</div>
+<div id="chart"><div id="msg">Loading…</div></div>
+<div class="src" id="src"></div>
+
+<script>
+// Port of R/33_OSSYRIS_AI/1_Code/9a_SR_progress2.R. The AREA of every block is proportional to "Proportion":
+// reviewer-specific items (_A / _B) are half height, double width; joint items (_AB, discrepancies) full height.
+// Bar layout: [negative AB] [A lane: negative|pending|unclear|positive / B lane: same] [discrepancy] [positive AB]
+var D = null;
+// Sizes are in screen pixels at full width (G.W = page width): fonts stay readable when the chart is narrow
+var G = { W: 760, stageW: 98, padR: 4, barH: 46, labH: 22, tierGap: 4, minGap: 30, maxTiers: 3, maxShift: 90,
+          font: 'Georgia, "Times New Roman", serif', size: 13, sizeF: 14, sizeMin: 11, sizeSt: 14, emph: '#F2B705' };
+var STAGE = { 2: ['Relevance', 'screening'], 3: ['Inclusion', '(full text)'], 4: ['Data', 'extraction'] };
+// Colours: 'stage' = one family of tones per bar (A and B of a role share the colour; discrepancies red,
+// final categories green); 'sheet' = column "Colour" of the workbook, as in the R script.
+var COLOURS = 'stage';
+var PAL = {
+  2: { negAB: '#EFE8DC', negative: '#D8C8AE', pending: '#F4E6C4', unclear: '#E0B67C', positive: '#B88A4E' },  // sand / ochre
+  3: { negAB: '#E6ECF3', negative: '#C3D1E1', pending: '#DDE7F3', unclear: '#98B0CC', positive: '#6487AE' },  // slate blue
+  4: { negAB: '#EFE8F2', negative: '#D6C6DD', pending: '#ECE0F2', unclear: '#C0A3CD', positive: '#9370A6' }   // mauve
+};
+var FINAL = { 2: '#2E7D4F', 3: '#21683F', 4: '#155433' };   // greens, darker at each stage
+var DISC = '#C8453A';                                       // discrepancies
+function colourOf(r) {
+  if (COLOURS === 'sheet') return /^#[0-9A-Fa-f]{6}$/.test(r.colour) ? r.colour : '#BDBDBD';
+  if (r.role === 'discrepancy') return DISC;
+  if (r.role === 'positive' && r.rev === 'AB') return FINAL[r.level] || '#2E7D4F';
+  var p = PAL[r.level] || PAL[2];
+  return r.role === 'negative' && r.rev === 'AB' ? p.negAB : p[r.role];
+}
+var LANE = ['negative', 'pending', 'unclear', 'positive'];
+
+function fmt(d) { return d.slice(6, 8) + '.' + d.slice(4, 6) + '.' + d.slice(0, 4); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var ctx = document.createElement('canvas').getContext('2d');
+function tw(text, size, bold) { ctx.font = (bold ? 'bold ' : '') + size + 'px ' + G.font; return ctx.measureText(text).width; }
+function rgb(hex) { return [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); }); }
+function lum(hex) { var c = rgb(hex); return c[0] * .299 + c[1] * .587 + c[2] * .114; }
+function darker(hex) { return 'rgb(' + rgb(hex).map(function (v) { return Math.round(v * .6); }).join(',') + ')'; }
+
+function init() {
+  var sel = '<label>Date<select id="snap">' + D.dates.slice().reverse().map(function (d) {
+    return '<option value="' + d + '">' + fmt(d) + '</option>'; }).join('') + '</select></label>';
+  document.getElementById('ctl').innerHTML = sel;
+  document.getElementById('snap').onchange = function () { draw(this.value); };
+  document.getElementById('src').textContent = D.file + ' · file modified ' + D.modified + ' · data read ' + D.read;
+  var keep = window.__date && D.dates.indexOf(window.__date) >= 0 ? window.__date : D.dates[D.dates.length - 1];
+  document.getElementById('snap').value = keep;
+  document.getElementById('ctl').insertAdjacentHTML('beforeend', ' <button id="refresh" title="Read the file again">↻ Refresh</button>');
+  document.getElementById('refresh').onclick = function () { this.disabled = true; this.textContent = 'Reading…'; load(true); };
+  draw(keep);
+}
+
+function draw(date) {
+  window.__date = date;
+  // ---- data of the snapshot ----------------------------------------------------------------
+  var tot = D.rows.filter(function (r) { return r.code === 'TOT'; })[0];
+  var nTotal = tot ? tot.v[date] : '';
+  var df = D.rows.filter(function (r) { return r.level >= 2 && r.p[date] !== null && !isNaN(r.p[date]); }).map(function (r) {
+    var role = /pending/.test(r.code) ? 'pending' : /u_[AB]$/.test(r.code) ? 'unclear' : /dis$/.test(r.code) ? 'discrepancy'
+             : /^(IRR|EXC)/.test(r.code) ? 'negative' : 'positive';
+    var rev = role === 'discrepancy' ? 'AB' : (/_(A|B|AB)$/.exec(r.code) || [0, 'AB'])[1];
+    var fill = colourOf({ role: role, rev: rev, level: r.level, colour: r.colour });
+    return { code: r.code, label: r.label, level: r.level, value: r.v[date], P: Math.max(0, r.p[date]), role: role, rev: rev,
+             final: role === 'positive' && rev === 'AB', fill: fill, txt: lum(fill) < 140 ? '#fff' : '#1A1A1A', line: darker(fill) };
+  });
+  var levels = Array.from(new Set(df.map(function (d) { return d.level; }))).sort();
+  document.getElementById('sub').textContent = fmt(date) + ' · ' + nTotal + ' records · area of each block proportional to its share of the stage';
+
+  // ---- geometry (x first; bars are placed vertically once the label rows are known) ----------
+  var x0 = G.stageW, BW = G.W - G.stageW - G.padR, yTop = {};
+  var R = [];
+  levels.forEach(function (lv) {
+    var d = df.filter(function (r) { return r.level === lv; }), x = x0;
+    function add(r, w, y1, y2) { R.push(Object.assign({}, r, { x1: x, x2: x + w, y1: y1, y2: y2 })); }
+    d.filter(function (r) { return r.role === 'negative' && r.rev === 'AB'; }).forEach(function (r) { var w = r.P * BW; add(r, w, 0, G.barH); x += w; });
+    var xLane = x, xEnd = x;
+    ['A', 'B'].forEach(function (rv) {
+      var xr = xLane;
+      LANE.forEach(function (role) {
+        d.filter(function (r) { return r.role === role && r.rev === rv; }).forEach(function (r) {
+          var w = 2 * r.P * BW, y1 = rv === 'A' ? 0 : G.barH / 2;
+          R.push(Object.assign({}, r, { x1: xr, x2: xr + w, y1: y1, y2: y1 + G.barH / 2 })); xr += w;
+        });
+      });
+      xEnd = Math.max(xEnd, xr);
+    });
+    x = xEnd;
+    ['discrepancy', 'positive'].forEach(function (role) {
+      d.filter(function (r) { return r.role === role && r.rev === 'AB'; }).forEach(function (r) { var w = r.P * BW; add(r, w, 0, G.barH); x += w; });
+    });
+  });
+
+  // ---- labels: inside when they fit (two lines, one line, smaller), else outside -------------
+  R.forEach(function (r) {
+    var w = r.x2 - r.x1, h = r.y2 - r.y1, base = r.final ? G.sizeF : G.size, v = '(' + r.value + ')';
+    r.inside = false;
+    [1, .92, .85, G.sizeMin / G.size].some(function (s) {
+      var sz = Math.max(base * s, G.sizeMin);
+      if (w >= Math.max(tw(r.label, sz, r.final), tw(v, sz, r.final)) + 8 && h >= 2 * sz * 1.12 + 3) { r.inside = 2; r.sz = sz; return true; }
+      if (w >= tw(r.label + ' ' + v, sz, r.final) + 8 && h >= sz * 1.12 + 2) { r.inside = 1; r.sz = sz; return true; }
+      return false;
+    });
+  });
+  var outs = R.filter(function (r) { return !r.inside && r.P > 0; });
+  outs.forEach(function (r) {
+    r.lab = r.label + ' (' + r.value + ')';
+    r.sz = r.final ? G.sizeF : G.size;
+    r.lw = tw(r.lab, r.sz, r.final) + 12;
+    r.above = r.rev !== 'B';
+    r.cx = (r.x1 + r.x2) / 2;
+  });
+  // rows ("tiers") of labels above (A, joint) and below (B) each bar: a label goes in the first row where it
+  // fits at its block, or slightly shifted; otherwise a new row is opened (at most G.maxTiers)
+  var tiers = {}, gapL = 6, minL = x0 - 8, maxR = G.W - 1;
+  levels.forEach(function (lv) {
+    [true, false].forEach(function (ab) {
+      var row = outs.filter(function (r) { return r.level === lv && r.above === ab; }).sort(function (a, b) { return a.cx - b.cx; });
+      // spread one row: push right where labels collide, then pull back left from the right edge
+      function spread(list) {
+        list.forEach(function (r, i) {
+          r.lx = Math.max(r.cx - r.lw / 2, minL, i ? list[i - 1].lx + list[i - 1].lw + gapL : minL);
+        });
+        for (var i = list.length - 1; i >= 0; i--) {
+          var lim = i === list.length - 1 ? maxR : list[i + 1].lx - gapL;
+          if (list[i].lx + list[i].lw > lim) list[i].lx = lim - list[i].lw;
+        }
+        return list.reduce(function (m, r) { return Math.max(m, Math.abs(r.lx + r.lw / 2 - r.cx)); }, 0);
+      }
+      // fewest rows (labels dealt alternately, so neighbours go to different rows) that keep every
+      // label within G.maxShift of its block
+      var n = 0;
+      for (var k = 1; k <= G.maxTiers && row.length; k++) {
+        var worst = 0;
+        for (var t = 0; t < k; t++) {
+          var list = row.filter(function (r, i) { return i % k === t; });
+          list.forEach(function (r) { r.tier = t; });
+          worst = Math.max(worst, spread(list));
+        }
+        n = k;
+        if (worst <= G.maxShift) break;
+      }
+      tiers[lv + (ab ? 'A' : 'B')] = n;
+    });
+  });
+  // vertical layout: room for the label rows of each bar + a minimum gap for the zoom wedge
+  var step = G.labH + G.tierGap, room = function (n) { return n ? 6 + n * step : 0; };
+  var y = 4 + room(tiers[levels[0] + 'A']);
+  levels.forEach(function (lv, i) {
+    if (i) y += room(tiers[levels[i - 1] + 'B']) + G.minGap + room(tiers[lv + 'A']);
+    yTop[lv] = y; y += G.barH;
+  });
+  var H = y + room(tiers[levels[levels.length - 1] + 'B']) + 6;
+  R.forEach(function (r) { r.y1 += yTop[r.level]; r.y2 += yTop[r.level]; });
+  outs.forEach(function (r) {
+    r.ly = r.above ? yTop[r.level] - 6 - G.labH - r.tier * step : yTop[r.level] + G.barH + 6 + r.tier * step;
+  });
+
+  // ---- SVG -------------------------------------------------------------------------------------
+  var s = [];
+  // zoom: final block of one stage -> whole next bar
+  for (var k = 0; k < levels.length - 1; k++) {
+    var p = R.filter(function (r) { return r.level === levels[k] && r.final; })[0];
+    if (!p) continue;
+    var yN = yTop[levels[k + 1]];
+    s.push('<polygon points="' + [p.x1, p.y2, p.x2, p.y2, x0 + BW, yN, x0, yN].join(' ') + '" fill="' + p.fill + '" fill-opacity=".07"/>');
+    s.push('<line x1="' + p.x1 + '" y1="' + p.y2 + '" x2="' + x0 + '" y2="' + yN + '" stroke="' + p.fill + '" stroke-width="1.3" stroke-dasharray="5 4"/>');
+    s.push('<line x1="' + p.x2 + '" y1="' + p.y2 + '" x2="' + (x0 + BW) + '" y2="' + yN + '" stroke="' + p.fill + '" stroke-width="1.3" stroke-dasharray="5 4"/>');
+  }
+  // blocks
+  R.forEach(function (r) {
+    if (r.x2 - r.x1 <= 0) return;
+    s.push('<rect x="' + r.x1 + '" y="' + r.y1 + '" width="' + (r.x2 - r.x1) + '" height="' + (r.y2 - r.y1) + '" fill="' + r.fill +
+           '" stroke="#fff" stroke-width=".8"><title>' + esc(r.label + ': ' + r.value) + '</title></rect>');
+  });
+  // emphasis on the final category of each stage
+  R.filter(function (r) { return r.final && r.x2 > r.x1; }).forEach(function (r) {
+    s.push('<rect x="' + (r.x1 + 1.5) + '" y="' + (r.y1 + 1.5) + '" width="' + Math.max(0, r.x2 - r.x1 - 3) + '" height="' + (r.y2 - r.y1 - 3) +
+           '" fill="none" stroke="' + G.emph + '" stroke-width="3" rx="1"/>');
+  });
+  // labels inside
+  R.filter(function (r) { return r.inside; }).forEach(function (r) {
+    var cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2, fw = r.final ? ' font-weight="bold"' : '';
+    var t = '<text x="' + cx + '" text-anchor="middle" font-size="' + r.sz + '" fill="' + r.txt + '"' + fw + '>';
+    if (r.inside === 2) t += '<tspan x="' + cx + '" y="' + (cy - r.sz * .15) + '">' + esc(r.label) + '</tspan><tspan x="' + cx + '" y="' + (cy + r.sz * .95) + '">(' + r.value + ')</tspan>';
+    else t += '<tspan x="' + cx + '" y="' + (cy + r.sz * .36) + '">' + esc(r.label + ' (' + r.value + ')') + '</tspan>';
+    s.push(t + '</text>');
+  });
+  // labels outside: leader line, then box filled with the block colour
+  outs.forEach(function (r) {
+    var lxC = Math.min(Math.max(r.cx, r.lx + 6), r.lx + r.lw - 6);
+    var yEdge = r.above ? r.y1 : r.y2, yLab = r.above ? r.ly + G.labH : r.ly;
+    s.push('<line x1="' + lxC + '" y1="' + yLab + '" x2="' + r.cx + '" y2="' + yEdge + '" stroke="' + r.line + '" stroke-width=".9"/>');
+  });
+  outs.forEach(function (r) {
+    s.push('<rect x="' + r.lx + '" y="' + r.ly + '" width="' + r.lw + '" height="' + G.labH + '" rx="2.5" fill="' + r.fill + '" stroke="' + r.line + '" stroke-width=".6"/>');
+    s.push('<text x="' + (r.lx + r.lw / 2) + '" y="' + (r.ly + G.labH / 2 + r.sz * .36) + '" text-anchor="middle" font-size="' + r.sz +
+           '" fill="' + r.txt + '"' + (r.final ? ' font-weight="bold"' : '') + '>' + esc(r.lab) + '</text>');
+  });
+  // stage names + number of references in the bar: joint items (AB, discrepancies) + one reviewer lane
+  // (lanes A and B hold the same references; the larger is used in case they differ)
+  levels.forEach(function (lv) {
+    var st = STAGE[lv] || ['Level ' + lv, ''], cy = yTop[lv] + G.barH / 2;
+    var sum = function (f) { return df.filter(function (r) { return r.level === lv && f(r); })
+                                      .reduce(function (a, r) { return a + (Number(r.value) || 0); }, 0); };
+    var n = sum(function (r) { return r.rev === 'AB'; }) +
+            Math.max(sum(function (r) { return r.rev === 'A'; }), sum(function (r) { return r.rev === 'B'; }));
+    s.push('<text x="2" font-size="' + G.sizeSt + '" fill="#404040"><tspan x="2" y="' + (cy - 12) + '" font-weight="bold">' + esc(st[0]) +
+           '</tspan><tspan x="2" y="' + (cy - 12 + G.sizeSt * 1.05) + '" font-weight="bold">' + esc(st[1]) +
+           '</tspan><tspan x="2" y="' + (cy - 12 + G.sizeSt * 2.15) + '" font-size="' + (G.sizeSt - 1) + '">(' + n + ')</tspan></text>');
+  });
+
+  document.getElementById('chart').innerHTML = '<svg viewBox="0 0 ' + G.W + ' ' + H + '" font-family=\'' + G.font +
+    '\' xmlns="http://www.w3.org/2000/svg">' + s.join('') + '</svg>';
+}
+
+function load(force) {
+  google.script.run.withSuccessHandler(function (d) { D = d; init(); })
+    .withFailureHandler(function (e) {
+      document.getElementById('chart').innerHTML = '<div id="msg">Error: ' + esc(e.message) + '</div>';
+    })
+    .getData(!!force);
+}
+load(false);
+</script>
+</body>
+</html>

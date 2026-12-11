@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<script src="https://www.gstatic.com/charts/loader.js"></script>
+<style>
+  body { font-family: "Times New Roman", Georgia, serif; margin: 0; padding: 12px 16px; color: #1A1A1A; }
+  h1 { font-size: 1.25rem; margin: 0 0 2px; }
+  .meta { color: #6b6b6b; font-size: .85rem; }
+  .total { font-size: 2.4rem; font-weight: 700; color: #1F5F4A; margin: 6px 0 0; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-top: 8px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .chart { height: 320px; }
+</style>
+</head>
+<body>
+  <h1 id="title">Submissions</h1>
+  <div class="meta">Live: refreshes every 30 seconds · <span id="updated">loading…</span></div>
+  <div class="total"><span id="total">–</span> <span style="font-size:1rem;font-weight:400">submissions</span></div>
+  <div class="grid">
+    <div id="days" class="chart"></div>
+    <div id="revs" class="chart"></div>
+  </div>
+<script>
+google.charts.load('current', { packages: ['corechart'] });
+google.charts.setOnLoadCallback(refresh);
+
+function refresh() {
+  google.script.run.withSuccessHandler(draw).withFailureHandler(e => {
+    document.getElementById('updated').textContent = 'error: ' + (e.message || e);
+  }).getCounts();
+}
+function draw(d) {
+  document.getElementById('title').textContent = d.title;
+  document.getElementById('total').textContent = d.total;
+  document.getElementById('updated').textContent = 'last update ' + d.updated;
+  if (d.days.length) {
+    const t = new google.visualization.DataTable();
+    t.addColumn('date', 'Date'); t.addColumn('number', 'Per day'); t.addColumn('number', 'Cumulative');
+    t.addRows(d.days.map(r => [new Date(r[0] + 'T00:00:00'), r[1], r[2]]));
+    new google.visualization.ComboChart(document.getElementById('days')).draw(t, {
+      title: 'Submissions per day and cumulative', legend: { position: 'bottom' },
+      seriesType: 'bars', series: { 0: { color: '#9FC5E8' }, 1: { type: 'line', color: '#1F5F4A', lineWidth: 3, targetAxisIndex: 1 } },
+      vAxes: { 0: { title: 'Per day', format: '0' }, 1: { title: 'Cumulative', format: '0' } },
+      fontName: 'Times New Roman', chartArea: { width: '78%', height: '68%' }
+    });
+  }
+  if (d.reviewers.length) {
+    const r = google.visualization.arrayToDataTable([['Reviewer', 'Submissions']].concat(d.reviewers));
+    new google.visualization.BarChart(document.getElementById('revs')).draw(r, {
+      title: 'Per reviewer', legend: { position: 'none' }, colors: ['#1B5E72'],
+      fontName: 'Times New Roman', hAxis: { format: '0', minValue: 0 }, chartArea: { width: '60%', height: '75%' }
+    });
+  } else {
+    document.getElementById('revs').style.display = 'none';
+  }
+}
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>

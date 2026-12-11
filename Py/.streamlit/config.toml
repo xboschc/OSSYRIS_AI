@@ -1,0 +1,14 @@
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true
+address = "localhost"
+port = 8501
+
+[theme]
+primaryColor = "#1589FF"
+font = "serif"
+
+[client]
+toolbarMode = "minimal"      # no Deploy button / developer menu

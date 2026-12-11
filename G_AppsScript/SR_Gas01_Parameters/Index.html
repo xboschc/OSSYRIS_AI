@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --blue:#1589FF; --turq:#40E0D0; --ink:#1A1A1A; --muted:#6b6b6b; --line:#e3e3e3; }
+  * { box-sizing: border-box; }
+  body { font-family: "Times New Roman", Georgia, serif; color: var(--ink); margin: 0; background: #fff; }
+  header { padding: 14px 18px 8px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .meta { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 18px; }
+  select, input, textarea, button { font-family: inherit; font-size: .9rem; }
+  .tabs button { border: 1px solid var(--line); background: #f7f7f7; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+  .tabs button.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+  main { padding: 6px 18px 40px; max-width: 1400px; }
+  #banner { display: none; margin: 8px 18px; padding: 8px 12px; border-radius: 6px;
+            background: #fff4e0; border: 1px solid #f0c070; }
+  #banner button, .primary { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  .secondary { background: #fff; border: 1px solid #bbb; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  #msg { margin: 8px 18px; padding: 8px 12px; border-radius: 6px; display: none; }
+  #msg.ok { display: block; background: #e8f6ee; border: 1px solid #8fd0a8; }
+  #msg.err { display: block; background: #fdeceb; border: 1px solid #e59a93; }
+  h2.sec { font-size: 1.1rem; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+  .prow { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 14px; padding: 5px 0; border-bottom: 1px dotted #eee; }
+  .plabel { font-weight: 600; line-height: 1.25; }
+  .pid { font-size: .75rem; opacity: .6; }
+  .note { font-size: .8rem; margin-top: 3px; padding: 3px 7px; border-left: 3px solid var(--blue);
+          background: rgba(21,137,255,.07); border-radius: 4px; white-space: pre-wrap; }
+  .unsaved { font-size: .7rem; padding: 1px 6px; border-radius: 8px; background: rgba(255,165,0,.18);
+             color: #E08A00; margin-left: 4px; }
+  .pfield input, .pfield select, .pfield textarea { width: 100%; padding: 5px 7px; border: 1px solid #ccc; border-radius: 5px; }
+  .pfield textarea { min-height: 60px; }
+  input:disabled, select:disabled, textarea:disabled { background: #f1f1f1; color: #777; }
+  /* reviewers */
+  #revbox { margin-top: 26px; background: rgba(64,224,208,.10); border: 1px solid rgba(64,224,208,.55);
+            border-left: 7px solid var(--turq); border-radius: 10px; padding: 12px 14px; }
+  .rev-title { font-size: 1.4rem; font-weight: 700; color: #14A89A; }
+  .rev-sub { font-size: .85rem; opacity: .8; margin-bottom: 8px; }
+  table.rev { border-collapse: separate; border-spacing: 3px 4px; width: 100%; }
+  table.rev th { height: 3em; font-size: .78rem; color: #0E7C72; border-bottom: 2px solid rgba(64,224,208,.7);
+                 text-align: center; vertical-align: middle; line-height: 1.15; }
+  table.rev th.g-rel  { background: rgba(30,144,255,.13); color: #1565C0; border-bottom-color: #1E90FF; border-radius: 6px 6px 0 0; }
+  table.rev th.g-inc  { background: rgba(255,165,0,.16); color: #A86100; border-bottom-color: #FFA500; border-radius: 6px 6px 0 0; }
+  table.rev th.g-data { background: rgba(156,39,176,.12); color: #7B1FA2; border-bottom-color: #AB47BC; border-radius: 6px 6px 0 0; }
+  table.rev td input, table.rev td select { width: 100%; padding: 4px 5px; border: 1px solid #ccc; border-radius: 4px; font-size: .85rem; }
+  table.rev td.num input { text-align: right; }
+  table.rev td.g-rel input  { background: rgba(30,144,255,.09); }
+  table.rev td.g-inc input  { background: rgba(255,165,0,.11); }
+  table.rev td.g-data input { background: rgba(156,39,176,.08); }
+  table.rev td.team select { text-align: center; text-align-last: center; }
+  .del { background: none; border: 0; cursor: pointer; font-size: 1.05rem; color: #a33; }
+  .count { font-size: .85rem; color: var(--muted); margin-top: 6px; }
+  /* table view */
+  table.view { border-collapse: collapse; width: 100%; font-size: .85rem; margin-bottom: 18px; }
+  table.view th, table.view td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+  table.view th { background: #f5f5f5; }
+  table.view tr.hidden td { color: #9a9a9a; font-style: italic; }
+  .loading { padding: 30px 18px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>OSSYRIS · SR parameters</h1>
+  <div class="meta" id="meta">Loading…</div>
+</header>
+<div class="bar" id="toolbar" style="display:none">
+  <span class="tabs"><button id="tabP" class="on" onclick="showTab('P')">✏️ Parameters</button>
+  <button id="tabT" onclick="showTab('T')">📄 Table</button></span>
+  <label>Section <select id="section" onchange="render()"></select></label>
+  <input id="search" placeholder="Search parameter or value" oninput="render()" style="min-width:220px">
+  <span id="level" class="meta"></span>
+  <button class="secondary" onclick="logout()">🔒 Log out</button>
+</div>
+<div id="banner"></div>
+<div id="msg"></div>
+<main id="main"><div class="loading">Loading…</div></main>
+<div id="login" style="display:none; padding: 30px 18px; max-width: 420px">
+  <p>This form is protected. Enter the <b>reading</b> or the <b>editing</b> password.</p>
+  <form onsubmit="login(); return false;">
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Password"
+           style="width: 100%; padding: 7px 9px; border: 1px solid #ccc; border-radius: 6px">
+    <button class="primary" style="margin-top: 10px">Open</button>
+  </form>
+</div>
+
+<script>
+let D = null;               // data from the server
+let edits = {};             // parameters: id -> {base, value}
+let revRows = [];           // reviewers as edited (all rows, hidden included), each with _id
+let revDirty = false, nextId = 0, tab = 'P';
+const REV_ALL = '👥 Reviewers';
+const HEAD = { SQN_REL_start: 'Relevance<br>start', SQN_REL_end: 'Relevance<br>end',
+               SQN_INC_start: 'Inclusion<br>start', SQN_INC_end: 'Inclusion<br>end',
+               SQN_DATA_start: 'Data extraction<br>start', SQN_DATA_end: 'Data extraction<br>end' };
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function group(c) { return c.startsWith('SQN_REL_') ? 'g-rel' : c.startsWith('SQN_INC_') ? 'g-inc' : c.startsWith('SQN_DATA_') ? 'g-data' : ''; }
+
+// password: kept only for this browser tab (sessionStorage); every request is checked by the server
+let code = '';
+try { code = sessionStorage.getItem('srcode') || ''; } catch (e) {}
+function remember(c) {
+  code = c;
+  try { if (c) sessionStorage.setItem('srcode', c); else sessionStorage.removeItem('srcode'); } catch (e) {}
+}
+function showLogin(error) {
+  D = null;
+  document.getElementById('toolbar').style.display = 'none';
+  document.getElementById('main').innerHTML = '';
+  document.getElementById('banner').style.display = 'none';
+  document.getElementById('login').style.display = 'block';
+  document.getElementById('meta').textContent = 'Protected form';
+  if (error) message(false, error);
+  document.getElementById('pw').focus();
+}
+function login() {
+  const c = document.getElementById('pw').value;
+  if (!c) return;
+  google.script.run.withFailureHandler(fail).withSuccessHandler(res => {
+    if (!res.ok) return message(false, res.error);
+    document.getElementById('pw').value = '';
+    remember(c); load();
+  }).checkCode(c);
+}
+function logout() {
+  if (dirty() && !confirm('You have unsaved changes. Log out and lose them?')) return;
+  remember(''); showLogin();
+}
+function load() {
+  if (!code) return showLogin();
+  google.script.run.withFailureHandler(fail).withSuccessHandler(d => {
+    if (!d.ok) { remember(''); return showLogin(d.error); }
+    setData(d);
+  }).getData(code);
+}
+function setData(d) {
+  D = d; edits = {}; revDirty = false;
+  document.getElementById('login').style.display = 'none';
+  document.getElementById('toolbar').style.display = 'flex';
+  document.getElementById('level').textContent = d.canEdit ? '✏️ editing' : '👁 read-only';
+  revRows = d.reviewers.rows.map(r => Object.assign({ _id: nextId++ }, r));
+  document.getElementById('meta').textContent =
+    d.sheetName + ' · sheet OSSYRIS · reviewers: ' + d.csvName + (d.canEdit ? '' : ' · read-only');
+  const secs = [...new Set(d.params.map(p => p.section))];
+  const sel = document.getElementById('section'), cur = sel.value;
+  sel.innerHTML = ['All sections'].concat(secs, [REV_ALL]).map(s => '<option>' + esc(s) + '</option>').join('');
+  if (cur) sel.value = cur;
+  render();
+}
+function fail(e) { message(false, (e && e.message) || String(e)); }
+function message(ok, text) {
+  const m = document.getElementById('msg'); m.className = ok ? 'ok' : 'err'; m.textContent = text;
+  if (ok) setTimeout(() => { m.className = ''; }, 6000);
+}
+function showTab(t) {
+  tab = t;
+  document.getElementById('tabP').classList.toggle('on', t === 'P');
+  document.getElementById('tabT').classList.toggle('on', t === 'T');
+  render();
+}
+
+// ------------------------------------------------------------ filtering
+function chosen() { return document.getElementById('section').value || 'All sections'; }
+function filtered(includeHidden) {
+  const c = chosen(), q = document.getElementById('search').value.toLowerCase();
+  if (c === REV_ALL) return [];
+  return D.params.filter(p => (includeHidden || p.access !== 'hidden') &&
+    (c === 'All sections' || p.section === c) &&
+    (!q || (p.parameter + ' ' + p.value + ' ' + p.id).toLowerCase().includes(q)));
+}
+
+// ------------------------------------------------------------ rendering
+function render() {
+  if (!D) return;
+  document.getElementById('main').innerHTML = tab === 'P' ? renderParams() : renderTable();
+  banner();
+}
+function field(p) {
+  const v = edits[p.id] ? edits[p.id].value : p.value;
+  const dis = !D.canEdit || p.access !== 'editable' || p.formula ? ' disabled' : '';
+  const tip = esc([p.formula ? 'Calculated in the workbook: ' + p.formula : '',
+                   edits[p.id] ? 'Value in the workbook: ' + p.value : '',
+                   p.lastModified ? 'Last modified: ' + p.lastModified : ''].filter(Boolean).join('\n'));
+  const on = ' title="' + tip + '" oninput="edit(\'' + p.id + '\', this.value)"';
+  const opts = String(p.options || '').split('|').map(s => s.trim()).filter(Boolean);
+  if (p.type === 'select' && opts.length) {
+    const list = [''].concat(opts, v && !opts.includes(v) ? [v] : []);
+    return '<select' + dis + on + ' onchange="edit(\'' + p.id + '\', this.value)">' +
+      list.map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
+  }
+  if (p.type === 'longtext') return '<textarea' + dis + on + '>' + esc(v) + '</textarea>';
+  return '<input' + dis + on + ' value="' + esc(v) + '"' + (p.type === 'number' ? ' inputmode="decimal" placeholder="number"' : '') + '>';
+}
+function renderParams() {
+  let h = '', last = null;
+  const rows = filtered(false);
+  if (!rows.length && chosen() !== REV_ALL) h += '<p class="loading">No parameters match the selection.</p>';
+  rows.forEach(p => {
+    if (p.section !== last) { h += '<h2 class="sec">' + esc(p.section || '(no section)') + '</h2>'; last = p.section; }
+    h += '<div class="prow"><div><div class="plabel">' + esc(p.parameter) +
+         (edits[p.id] ? '<span class="unsaved">● unsaved</span>' : '') + '</div>' +
+         '<div class="pid">' + esc(p.id) + '</div>' +
+         (String(p.comment || '').trim() ? '<div class="note">💬 ' + esc(p.comment) + '</div>' : '') +
+         '</div><div class="pfield">' + field(p) + '</div></div>';
+  });
+  if (['All sections', REV_ALL].includes(chosen())) h += renderReviewers();
+  return h;
+}
+function renderReviewers() {
+  const R = D.reviewers, cols = R.cols.filter(c => c !== 'Type');
+  const ro = D.canEdit ? '' : ' disabled';
+  let h = '<div id="revbox"><div class="rev-title">👥 Reviewers</div><div class="rev-sub">Saved in <b>' +
+          esc(D.csvName) + '</b> (KoboToolbox pulldata). ' +
+          (D.canEdit ? 'Add reviewers with ➕, delete them with 🗑.' : 'Read-only (log in with the editing password to make changes).') +
+          (revDirty ? ' <span class="unsaved">● unsaved</span>' : '') + '</div>';
+  h += '<table class="rev"><tr>' + cols.map(c => '<th class="' + group(c) + '">' + (HEAD[c] || esc(c)) + '</th>').join('') + '<th></th></tr>';
+  revRows.filter(r => r.Type !== 'hidden').forEach(r => {
+    h += '<tr>' + cols.map(c => {
+      const g = group(c), cls = (g ? g + ' num' : '') + (c === 'Team' ? ' team' : '');
+      const on = ' onchange="revEdit(' + r._id + ',\'' + c + '\', this.value)"';
+      if (R.choices[c]) {
+        const list = [''].concat(R.choices[c]);
+        return '<td class="' + cls + '"><select' + ro + on + '>' + list.map(o => '<option' + (o === r[c] ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></td>';
+      }
+      return '<td class="' + cls + '"><input' + ro + on + ' value="' + esc(r[c]) + '"' +
+             (c === 'Email' ? ' placeholder="name@domain"' : '') + (g ? ' inputmode="numeric"' : '') + '></td>';
+    }).join('') + '<td>' + (D.canEdit ? '<button class="del" title="Delete this reviewer" onclick="revDelete(' + r._id + ')">🗑</button>' : '') + '</td></tr>';
+  });
+  h += '</table>' + (D.canEdit ? '<button class="secondary" onclick="revAdd()">➕ Add reviewer</button>' : '');
+  const shown = revRows.filter(r => r.Type !== 'hidden' && Object.keys(r).some(k => k !== '_id' && String(r[k]).trim()));
+  const teams = (R.choices.Team || []).map(t => t + ': ' + shown.filter(r => r.Team === t).length).join(' · ');
+  h += '<div class="count">' + shown.length + ' reviewer(s) — ' + teams + '</div></div>';
+  return h;
+}
+function renderTable() {
+  const rows = filtered(true);
+  let h = '';
+  if (chosen() !== REV_ALL) {
+    h += '<table class="view"><tr><th>ID</th><th>Section</th><th>Parameter</th><th>Value</th><th>Type</th><th>Options</th><th>Access</th><th>Comment</th><th>Last modified</th></tr>' +
+      rows.map(p => '<tr class="' + (p.access === 'hidden' ? 'hidden' : '') + '"><td>' + [p.id, p.section, p.parameter, p.value, p.type, p.options, p.access, p.comment, p.lastModified].map(esc).join('</td><td>') + '</td></tr>').join('') + '</table>';
+  }
+  if (['All sections', REV_ALL].includes(chosen())) {
+    const R = D.reviewers;
+    h += '<h2 class="sec">👥 Reviewers</h2><table class="view"><tr>' + R.cols.map(c => '<th>' + esc(R.labels[c] || c) + '</th>').join('') + '</tr>' +
+      R.rows.map(r => '<tr class="' + (r.Type === 'hidden' ? 'hidden' : '') + '"><td>' + R.cols.map(c => esc(r[c])).join('</td><td>') + '</td></tr>').join('') + '</table>';
+  }
+  return h;
+}
+
+// ------------------------------------------------------------ editing
+function edit(id, value) {
+  const p = D.params.find(x => x.id === id);
+  const base = edits[id] ? edits[id].base : p.value;
+  if (value === base) delete edits[id]; else edits[id] = { base: base, value: value };
+  banner();
+}
+function revEdit(id, col, value) { revRows.find(r => r._id === id)[col] = value.trim(); revDirty = true; banner(); }
+function revAdd() {
+  const r = { _id: nextId++ };
+  D.reviewers.cols.forEach(c => r[c] = c === 'Role' ? 'Reviewer' : c === 'Type' ? 'shown' : '');
+  revRows.push(r); revDirty = true; render();
+}
+function revDelete(id) {
+  const r = revRows.find(x => x._id === id);
+  if (!confirm('Delete reviewer ' + (r.User || r.Name || '') + '?')) return;
+  revRows = revRows.filter(x => x._id !== id); revDirty = true; render();
+}
+function dirty() { return Object.keys(edits).length > 0 || revDirty; }
+function banner() {
+  const b = document.getElementById('banner');
+  if (!dirty()) { b.style.display = 'none'; return; }
+  const items = Object.keys(edits).map(id => id + ' (' + D.params.find(p => p.id === id).parameter + ')');
+  if (revDirty) items.push('Reviewers');
+  b.style.display = 'block';
+  b.innerHTML = '⚠️ <b>' + items.length + ' unsaved change(s), not yet saved:</b> ' + esc(items.join('; ')) +
+    ' &nbsp;<button onclick="saveAll()">💾 Save</button> <button class="secondary" onclick="discard()">↩ Discard</button>';
+}
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+function discard() { if (confirm('Discard all unsaved changes?')) load(); }
+function saveAll() {
+  const changes = Object.keys(edits).map(id => ({ id: id, base: edits[id].base, value: edits[id].value }));
+  const doRev = () => {
+    if (!revDirty) return;
+    const rows = revRows.filter(r => Object.keys(r).some(k => k !== '_id' && String(r[k]).trim()))
+                        .map(r => { const o = Object.assign({}, r); delete o._id; return o; });
+    google.script.run.withFailureHandler(fail).withSuccessHandler(res => {
+      if (!res.ok) return message(false, res.error);
+      D.reviewers = res.reviewers; revRows = res.reviewers.rows.map(r => Object.assign({ _id: nextId++ }, r));
+      revDirty = false; render(); message(true, res.message);
+    }).saveReviewers(rows, D.reviewers.cols, D.reviewers.hash, code);
+  };
+  if (!changes.length) return doRev();
+  google.script.run.withFailureHandler(fail).withSuccessHandler(res => {
+    if (!res.ok) return message(false, res.error);
+    const keepRev = revRows, keepDirty = revDirty;
+    setData(res.data); revRows = keepRev; revDirty = keepDirty;
+    render(); message(true, res.message); doRev();
+  }).saveParams(changes, code);
+}
+
+load();
+</script>
+</body>
+</html>

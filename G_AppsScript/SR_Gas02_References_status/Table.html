@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --line:#d9dde3; --head:#f3f5f8; --grp:#e8eef7; --acc:#1f5fa8; --txt:#1d2733; --mut:#6b7684; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px 16px; font: 13px/1.4 Arial, Helvetica, sans-serif; color: var(--txt); background:#fff; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .meta { color: var(--mut); font-size: 12px; margin-bottom: 10px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .bar input { padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; min-width: 220px; font: inherit; }
+  button { padding: 5px 10px; border: 1px solid var(--line); background: #fff; border-radius: 4px; cursor: pointer; font: inherit; }
+  button:hover { background: var(--head); }
+  .count { color: var(--mut); margin-left: auto; }
+  .warn { background:#fff4d6; border:1px solid #f0d58a; padding:6px 10px; border-radius:4px; margin-bottom:10px; }
+  .wrap { overflow: auto; max-height: 78vh; border: 1px solid var(--line); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+  thead th { background: var(--head); position: sticky; top: 0; z-index: 2; }
+  thead tr.h th { cursor: pointer; user-select: none; white-space: nowrap; }
+  thead tr.f th { top: 31px; padding: 3px 6px; }
+  thead tr.f input { width: 100%; min-width: 60px; padding: 3px 5px; border: 1px solid var(--line); border-radius: 3px; font: 12px Arial, sans-serif; }
+  .arrow { color: var(--acc); font-size: 11px; }
+  tr.g td { background: var(--grp); font-weight: bold; cursor: pointer; user-select: none; }
+  tr.g .tog { display: inline-block; width: 16px; color: var(--acc); }
+  tr.g .n { font-weight: normal; color: var(--mut); }
+  tbody tr.r:hover td { background: #fafbfd; }
+  a.abs { color: var(--acc); cursor: pointer; text-decoration: underline; white-space: nowrap; }
+  .none { color: var(--mut); }
+  .modal-bg { position: fixed; inset: 0; background: rgba(20,30,40,.45); display: none; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal { background: #fff; max-width: 760px; width: 100%; max-height: 85vh; overflow: auto; border-radius: 6px; padding: 18px 20px; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+  .modal h2 { font-size: 15px; margin: 0 0 4px; }
+  .modal .sub { color: var(--mut); font-size: 12px; margin-bottom: 12px; }
+  .modal .txt { white-space: pre-wrap; }
+  .modal .close { float: right; }
+  #msg { padding: 20px; color: var(--mut); }
+</style>
+</head>
+<body>
+<h1><?= title ?></h1>
+<div class="meta" id="meta">Loading…</div>
+<div id="warn"></div>
+<div class="bar">
+  <input id="q" type="search" placeholder="Search all columns and abstracts…">
+  <button id="expand">Expand all</button>
+  <button id="collapse">Collapse all</button>
+  <button id="clear">Clear filters and sorting</button>
+  <span class="count" id="count"></span>
+</div>
+<div class="wrap">
+  <table>
+    <thead id="thead"></thead>
+    <tbody id="tbody"><tr><td id="msg">Loading…</td></tr></tbody>
+  </table>
+</div>
+
+<div class="modal-bg" id="bg">
+  <div class="modal" role="dialog" aria-modal="true">
+    <button class="close" id="close">Close ✕</button>
+    <h2 id="mTitle"></h2>
+    <div class="sub" id="mSub"></div>
+    <div class="txt" id="mText"></div>
+  </div>
+</div>
+
+<script>
+  var D = null;                       // data from the server
+  var sortCol = -1, sortDir = 0;      // sortDir: 1 ascending, -1 descending, 0 none
+  var filters = [], query = '';
+  var collapsed = {};                 // group name -> true
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  function cmp(a, b) {
+    if (a === '' && b !== '') return 1;               // empty values always last
+    if (b === '' && a !== '') return -1;
+    return collator.compare(a, b);
+  }
+
+  google.script.run
+    .withSuccessHandler(function (d) { D = d; filters = d.columns.map(function () { return ''; }); init(); })
+    .withFailureHandler(function (e) { document.getElementById('msg').textContent = 'Error: ' + e.message; })
+    .getData();
+
+  function init() {
+    document.getElementById('meta').textContent = D.file + ' · updated ' + D.updated + ' · ' + D.rows.length + ' references';
+    if (D.missing.length) document.getElementById('warn').innerHTML =
+      '<div class="warn">Columns not found in the file (shown empty): <b>' + D.missing.map(esc).join(', ') + '</b></div>';
+    var h = '<tr class="h">' + D.columns.map(function (c, i) {
+      return '<th data-i="' + i + '">' + esc(c) + ' <span class="arrow" id="ar' + i + '"></span></th>'; }).join('') +
+      '<th>Abstract</th></tr><tr class="f">' + D.columns.map(function (c, i) {
+      return '<th><input data-i="' + i + '" placeholder="filter…"></th>'; }).join('') + '<th></th></tr>';
+    document.getElementById('thead').innerHTML = h;
+    document.querySelectorAll('tr.h th[data-i]').forEach(function (th) {
+      th.onclick = function () {
+        var i = +th.dataset.i;
+        if (sortCol !== i) { sortCol = i; sortDir = 1; } else { sortDir = sortDir === 1 ? -1 : sortDir === -1 ? 0 : 1; }
+        render();
+      };
+    });
+    document.querySelectorAll('tr.f input').forEach(function (inp) {
+      inp.oninput = function () { filters[+inp.dataset.i] = inp.value.trim().toLowerCase(); render(); };
+    });
+    document.getElementById('q').oninput = function (e) { query = e.target.value.trim().toLowerCase(); render(); };
+    document.getElementById('expand').onclick = function () { collapsed = {}; render(); };
+    document.getElementById('collapse').onclick = function () { groups().forEach(function (g) { collapsed[g] = true; }); render(); };
+    document.getElementById('clear').onclick = function () {
+      filters = filters.map(function () { return ''; }); query = ''; sortCol = -1; sortDir = 0;
+      document.querySelectorAll('tr.f input').forEach(function (i) { i.value = ''; });
+      document.getElementById('q').value = ''; render();
+    };
+    document.getElementById('tbody').onclick = function (e) {
+      var a = e.target.closest('a.abs'); if (a) { showAbstract(+a.dataset.r); return; }
+      var g = e.target.closest('tr.g'); if (g) { var k = g.dataset.g; collapsed[k] = !collapsed[k]; render(); }
+    };
+    document.getElementById('close').onclick = hide;
+    document.getElementById('bg').onclick = function (e) { if (e.target.id === 'bg') hide(); };
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+    render();
+  }
+
+  function groupOf(r) { return D.groupBy < 0 ? '' : (r.v[D.groupBy] || '(no collection)'); }
+  function groups() {
+    var s = {}; D.rows.forEach(function (r) { s[groupOf(r)] = 1; });
+    return Object.keys(s).sort(cmp);
+  }
+  function matches(r) {
+    for (var i = 0; i < filters.length; i++)
+      if (filters[i] && r.v[i].toLowerCase().indexOf(filters[i]) < 0) return false;
+    if (query && (r.v.join(' ') + ' ' + r.a).toLowerCase().indexOf(query) < 0) return false;
+    return true;
+  }
+
+  function render() {
+    var total = {}, shown = {};
+    D.rows.forEach(function (r, k) {
+      var g = groupOf(r); total[g] = (total[g] || 0) + 1;
+      if (matches(r)) (shown[g] = shown[g] || []).push(k);
+    });
+    var filtering = query !== '' || filters.some(function (f) { return f !== ''; });
+    var nCols = D.columns.length + 1, html = '', nShown = 0;
+    groups().forEach(function (g) {
+      var ks = shown[g] || [];
+      if (!ks.length) return;                                   // no rows left after filtering
+      nShown += ks.length;
+      if (sortDir) ks.sort(function (a, b) { return sortDir * cmp(D.rows[a].v[sortCol], D.rows[b].v[sortCol]); });
+      var c = !!collapsed[g];
+      html += '<tr class="g" data-g="' + esc(g) + '"><td colspan="' + nCols + '"><span class="tog">' + (c ? '▸' : '▾') +
+              '</span>' + esc(g) + ' <span class="n">(' + (filtering ? ks.length + ' of ' + total[g] : total[g]) + ')</span></td></tr>';
+      if (c) return;
+      ks.forEach(function (k) {
+        var r = D.rows[k];
+        html += '<tr class="r">' + r.v.map(function (v) { return '<td>' + esc(v) + '</td>'; }).join('') +
+                '<td>' + (r.a.trim() ? '<a class="abs" data-r="' + k + '">Abstract</a>' : '<span class="none">–</span>') + '</td></tr>';
+      });
+    });
+    document.getElementById('tbody').innerHTML = html || '<tr><td colspan="' + nCols + '" id="msg">No references match the filters.</td></tr>';
+    document.getElementById('count').textContent = nShown + ' of ' + D.rows.length + ' references shown';
+    D.columns.forEach(function (c, i) {
+      document.getElementById('ar' + i).textContent = i === sortCol ? (sortDir === 1 ? '▲' : sortDir === -1 ? '▼' : '') : '';
+    });
+  }
+
+  function showAbstract(k) {
+    var r = D.rows[k], ci = function (n) { return D.columns.indexOf(n); };
+    var t = ci('Title') >= 0 ? r.v[ci('Title')] : '';
+    var sub = ['IDN', 'Author_Year', 'Collection'].filter(function (n) { return ci(n) >= 0 && r.v[ci(n)]; })
+              .map(function (n) { return r.v[ci(n)]; }).join(' · ');
+    document.getElementById('mTitle').textContent = t || 'Abstract';
+    document.getElementById('mSub').textContent = sub;
+    document.getElementById('mText').textContent = r.a;
+    document.getElementById('bg').style.display = 'flex';
+  }
+  function hide() { document.getElementById('bg').style.display = 'none'; }
+</script>
+</body>
+</html>

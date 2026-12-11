@@ -1,0 +1,16 @@
+# ---- never publish ----
+*.code-workspace
+.Renviron
+.Rhistory
+.RData
+__pycache__/
+*.url
+~$*
+desktop.ini
+# ---- KoboToolbox: only the current XLSForms (no PDFs, data, logos, old versions) ----
+/KTB/*
+!/KTB/*.xlsx
+
+# ---- Python app: no data, no old versions ----
+/Py/formData.csv
+/Py/versions/
